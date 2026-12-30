@@ -24,7 +24,7 @@ from langgraph.graph import END, START, StateGraph
 
 from repository_scanner import scan_repository
 from github_repository import PublicRepositoryError, materialize_public_github_repository
-from github_auth import get_or_create_guest_identity, get_session_identity, router as github_auth_router
+from github_auth import get_guest_identity, get_session_identity, router as github_auth_router
 
 ROOT_DIR = Path(__file__).resolve().parent
 load_dotenv(ROOT_DIR / ".env")
@@ -114,15 +114,20 @@ async def require_api_identity(
                 raise HTTPException(status_code=403, detail="Request origin is not allowed.")
         return {"user_id": session_user["user_id"], "auth_method": "github"}
 
-    # Guest access is opt-in; explicitly enable it in staging/production when ready.
+    # Guest API access requires a cookie issued by the explicit /auth/guest action.
     guests_enabled = os.getenv("NEXAPATCH_GUEST_ACCESS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
     if guests_enabled:
+        guest_id = get_guest_identity(request)
+        if guest_id is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Start a guest session or sign in with GitHub.",
+            )
         if NEXAPATCH_ENV in {"production", "prod"} and request.method.upper() not in {"GET", "HEAD", "OPTIONS"}:
             expected_origin = os.getenv("NEXAPATCH_FRONTEND_URL", "").strip().rstrip("/")
             request_origin = request.headers.get("origin", "").strip().rstrip("/")
             if not expected_origin or request_origin != expected_origin:
                 raise HTTPException(status_code=403, detail="Request origin is not allowed.")
-        guest_id = get_or_create_guest_identity(request, response)
         return {"user_id": f"guest:{guest_id}", "auth_method": "guest"}
 
     if NEXAPATCH_API_TOKEN:
@@ -787,6 +792,7 @@ async def health() -> dict[str, Any]:
         "status": "ok",
         "service": APP_TITLE,
         "auth_required": bool(NEXAPATCH_API_TOKEN),
+        "guest_access_enabled": os.getenv("NEXAPATCH_GUEST_ACCESS_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"},
         "version": "0.2.0",
         "workspace_name": root.name if root.name else "workspace",
         "workspace_configured": root.exists() and root.is_dir(),

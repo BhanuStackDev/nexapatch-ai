@@ -1,4 +1,4 @@
-﻿from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -103,7 +103,11 @@ def test_github_oauth_login_callback_me_and_logout(monkeypatch):
         logged_out = client.post("/auth/logout")
         assert logged_out.status_code == 200
         assert logged_out.json() == {"logged_out": True}
-        assert client.get("/auth/me").json() == {"authenticated": False, "user": None}
+        assert client.get("/auth/me").json() == {
+            "authenticated": False,
+            "user": None,
+            "guest": False,
+        }
 
 
 def test_github_callback_rejects_invalid_state(monkeypatch):
@@ -118,7 +122,11 @@ def test_github_callback_rejects_invalid_state(monkeypatch):
         assert callback.status_code == 303
         assert "github_login=error" in callback.headers["location"]
         assert "reason=invalid_state" in callback.headers["location"]
-        assert client.get("/auth/me").json() == {"authenticated": False, "user": None}
+        assert client.get("/auth/me").json() == {
+            "authenticated": False,
+            "user": None,
+            "guest": False,
+        }
 
 
 def test_github_oauth_fails_closed_when_unconfigured(monkeypatch):

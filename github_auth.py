@@ -199,6 +199,11 @@ def _write_guest_cookie(response: Response, guest_id: str) -> None:
     )
 
 
+def get_guest_identity(request: Request) -> str | None:
+    """Return a verified guest ID without creating a new guest session."""
+    return _read_guest_identity(request)
+
+
 def get_or_create_guest_identity(request: Request, response: Response) -> str:
     """Return the verified guest ID, creating a signed browser cookie if needed."""
     existing = _read_guest_identity(request)
@@ -403,11 +408,25 @@ async def auth_me(request: Request) -> JSONResponse:
     """Return the current authenticated GitHub identity, never OAuth tokens."""
     payload = _read_session(request)
     if payload is None:
-        response = _unauthenticated_response(clear_cookie=bool(request.cookies.get(SESSION_COOKIE)))
-        # Guest access is opt-in so a missing environment variable never silently opens the API.
         guests_enabled = _env("NEXAPATCH_GUEST_ACCESS_ENABLED").lower() in {"1", "true", "yes", "on"}
+        guest_id = _read_guest_identity(request) if guests_enabled else None
+
+        response_data = {"authenticated": False, "user": None}
         if guests_enabled:
-            get_or_create_guest_identity(request, response)
+            response_data["guest"] = guest_id is not None
+
+        response = JSONResponse(response_data)
+        if request.cookies.get(SESSION_COOKIE):
+            _delete_session_cookie(response)
+
+        if request.cookies.get(GUEST_COOKIE) and guest_id is None:
+            response.delete_cookie(
+                key=GUEST_COOKIE,
+                path="/",
+                secure=_secure_cookie(),
+                httponly=True,
+                samesite=_session_samesite(),
+            )
         return response
 
     expires_at = payload.get("access_token_expires_at")
@@ -441,9 +460,40 @@ async def auth_me(request: Request) -> JSONResponse:
     return response
 
 
+@router.post("/auth/guest")
+async def start_guest_session(request: Request) -> JSONResponse:
+    """Explicitly start a signed, quota-limited guest session."""
+    guests_enabled = _env("NEXAPATCH_GUEST_ACCESS_ENABLED").lower() in {"1", "true", "yes", "on"}
+    if not guests_enabled:
+        raise HTTPException(status_code=403, detail="Guest access is not enabled.")
+
+    expected_origin = _env("NEXAPATCH_FRONTEND_URL").rstrip("/")
+    request_origin = request.headers.get("origin", "").strip().rstrip("/")
+    if not expected_origin or request_origin != expected_origin:
+        raise HTTPException(status_code=403, detail="Request origin is not allowed.")
+
+    if _read_session(request) is not None:
+        raise HTTPException(status_code=409, detail="A GitHub session is already active.")
+
+    response = JSONResponse({
+        "authenticated": False,
+        "user": None,
+        "guest": True,
+    })
+    get_or_create_guest_identity(request, response)
+    return response
+
+
 @router.post("/auth/logout")
 async def github_logout() -> JSONResponse:
-    """Clear the browser's encrypted session cookie."""
+    """Clear the browser's GitHub and guest session cookies."""
     response = JSONResponse({"logged_out": True})
     _delete_session_cookie(response)
+    response.delete_cookie(
+        key=GUEST_COOKIE,
+        path="/",
+        secure=_secure_cookie(),
+        httponly=True,
+        samesite=_session_samesite(),
+    )
     return response

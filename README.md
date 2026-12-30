@@ -265,15 +265,17 @@ Responses also report the read-only state and mutation count. A scan or planning
 
 ## Testing
 
-### Run Backend Tests
+### Run the Full Python Test Suite
 
-From the project root:
+From the repository root:
 
 ```bash
 python -m pytest -q
 ```
 
-At the time of the latest local verification, the GitHub `main` version passed **32 backend tests**.
+Latest local verification of the full Python test suite: **64 passed, 0 failed**.
+
+The automated tests cover repository scanning, secret redaction, authentication, API behaviour, guest quotas, database operations and public repository handling.
 
 ### Build the Frontend
 

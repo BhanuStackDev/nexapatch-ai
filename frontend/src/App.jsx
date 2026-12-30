@@ -6,7 +6,6 @@ import {
 } from 'lucide-react';
 
 const API_BASE = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8001').replace(/\/$/, '');
-const DEFAULT_TASK = 'Analyze this repository, explain its architecture, and identify the three highest-priority improvements. Do not modify any files.';
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, {
@@ -42,6 +41,8 @@ const NEXAPATCH_UI_LABELS = Array.from(new Set([
   'Connected', 'Agent API', 'Operational', 'FastAPI · Port 8001', 'Configured', 'AI provider',
   'Groq API', 'Enforced', 'Execution policy', 'Read-only', 'Zero code modifications in Phase 1',
   'PERSISTENT', 'New agent task', 'Public GitHub repository URL (optional)', 'Only public GitHub repositories are supported. Private repository access is not enabled yet.', 'What should NexaPatch investigate?',
+  'Describe what you want the AI to investigate, or explain a problem in your repository…',
+  'Ask about bugs, errors, code flow, architecture, or security concerns.',
   'Be specific for more relevant file discovery.', 'NexaPatch', 'Repository path validated by backend',
   'Local', 'Run repository analysis',
   'Selected source text is sent to the configured AI provider; review sensitive repositories first.',
@@ -106,17 +107,6 @@ const NEXAPATCH_TRANSLATABLE_PROPS = new Set([
   'label', 'title', 'placeholder', 'aria-label', 'alt', 'tooltip', 'description', 'subtitle', 'eyebrow', 'kicker', 'text',
 ]);
 
-function nexapatchReadPreference(key, fallback = '') {
-  try {
-    if (typeof window !== 'undefined') {
-      return window.localStorage.getItem(key) ?? fallback;
-    }
-  } catch {
-    // Private browsing or storage restrictions should not block the app.
-  }
-  return fallback;
-}
-
 // NEXAPATCH_LOCAL_HI_TRANSLATIONS_V1
 // Built-in Hindi UI copy avoids external translation calls and Groq OTPM limits.
 const NEXAPATCH_LOCAL_HI_TRANSLATIONS = {
@@ -154,6 +144,8 @@ const NEXAPATCH_LOCAL_HI_TRANSLATIONS = {
   "PERSISTENT": "स्थायी",
   "New agent task": "नया एजेंट कार्य",
   "What should NexaPatch investigate?": "NexaPatch को किस चीज़ की जाँच करनी चाहिए?",
+  "Describe what you want the AI to investigate, or explain a problem in your repository…": "AI से क्या जाँच करवानी है, या अपनी रिपॉज़िटरी की समस्या बताएं…",
+  "Ask about bugs, errors, code flow, architecture, or security concerns.": "बग, एरर, कोड फ्लो, आर्किटेक्चर या सुरक्षा संबंधी चिंताओं के बारे में पूछें।",
   "Be specific for more relevant file discovery.": "संबंधित फ़ाइलें बेहतर ढंग से खोजने के लिए स्पष्ट विवरण दें।",
   "NexaPatch": "NexaPatch",
   "Repository path validated by backend": "बैकएंड ने रिपॉज़िटरी पाथ की पुष्टि की",
@@ -300,9 +292,9 @@ function nexapatchDetectLanguageFromText(text) {
   if (/\b(bhai|mai|mujhe|aap|hum|hai|hain|ho|kya|kaise|samjhao|batao|bata|karna|karo|krdo|kyun|mera|meri|mere|iske|isko|chahiye|banao|kar|aur|nahi|nahin|theek|accha|achha)\b/.test(lower)) return 'Hindi';
   if (/\b(hello|please|thanks|the|this|that|can you|analyze|analyse|repository|project|explain|improve|fix|build)\b/.test(lower)) return 'English';
 
-  // For scripts/languages that cannot be inferred confidently, use the browser locale.
-  if (/^[\x00-\x7F\s\p{P}\p{N}]+$/u.test(value)) return 'English';
-  return nexapatchBrowserLanguageName();
+  // Keep task language independent from browser/UI language.
+  // Backend can infer the language from the exact task when local detection is uncertain.
+  return null;
 }
 
 function nexapatchTranslateNode(node, translations) {
@@ -346,7 +338,7 @@ function nexapatchTranslateNode(node, translations) {
 // NEXAPATCH_AGENT_PLAN_MARKDOWN_V1
 function nexapatchNormalizePlanMarkdown(value) {
   return String(value ?? "")
-    .replace(/\\([\\`*_{}\[\]()#+\-.!|>~])/g, "$1")
+    .replace(/\\([\\`*_{}[\]()#+\-.!|>~])/g, "$1")
     .replace(/\r\n?/g, "\n");
 }
 
@@ -530,6 +522,7 @@ function NexaPatchLanguageSwitcher({
 
   return (
     <aside
+      className="nexapatch-language-switcher-hidden"
       aria-label={t('Language')}
       style={{
         position: 'fixed', top: 12, right: 16, zIndex: 1000,
@@ -713,7 +706,7 @@ function NexaPatchWelcomeAndExit({ translations = {} }) {
     ? (isHindi ? profile[period][0] : profile[period][1])
     : (profile[period]?.[0] || "Hello");
   const greetingText = profile.namaste ? (isHindi ? "नमस्ते" : "Namaste") : "";
-  let formattedTime = "";
+  let formattedTime;
   try {
     formattedTime = new Intl.DateTimeFormat(primaryLocale, { hour: "numeric", minute: "2-digit" }).format(clockNow);
   } catch { formattedTime = clockNow.toLocaleTimeString(); }
@@ -794,16 +787,11 @@ function getGithubCallbackMessage() {
 
 export default function App() {
   const [health, setHealth] = useState(null);
-  // NEXAPATCH_SESSION_TOKEN_UI_V1
-  // Keep credentials in React memory only, never in browser storage.
-  const [apiToken, setApiToken] = useState('');
-  const [apiTokenInput, setApiTokenInput] = useState('');
-  const [authMessage, setAuthMessage] = useState('');
-  const [githubAuth, setGithubAuth] = useState({ checked: false, authenticated: false, user: null });
+  const [githubAuth, setGithubAuth] = useState({ checked: false, authenticated: false, user: null, guest: false });
   const [githubMessage, setGithubMessage] = useState(() => getGithubCallbackMessage());
   const [githubActionBusy, setGithubActionBusy] = useState(false);
   const [repositoryUrl, setRepositoryUrl] = useState('');
-  const [task, setTask] = useState(DEFAULT_TASK);
+  const [task, setTask] = useState('');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -834,27 +822,35 @@ export default function App() {
       : autoUiLanguage;
 
     if (!targetLanguage) {
-      setTranslations({});
-      setTranslationLoading(false);
       document.documentElement.dir = 'ltr';
       document.documentElement.lang = 'en';
-      return undefined;
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setTranslations({});
+          setTranslationLoading(false);
+        }
+      });
+      return () => { cancelled = true; };
     }
 
     const normalizedLanguage = targetLanguage.toLowerCase().replaceAll('_', '-');
     const baseLanguage = normalizedLanguage.split(/[-\s]/)[0];
     const targetCode = NEXAPATCH_HTML_LANG_CODES[targetLanguage] || baseLanguage;
     if (baseLanguage === 'en' || normalizedLanguage === 'english') {
-      setTranslations({});
-      setTranslationLoading(false);
       document.documentElement.dir = 'ltr';
       document.documentElement.lang = 'en';
-      return undefined;
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setTranslations({});
+          setTranslationLoading(false);
+        }
+      });
+      return () => { cancelled = true; };
     }
 
     const controller = new AbortController();
     const labels = Object.fromEntries(NEXAPATCH_UI_LABELS.map((label) => [label, label]));
-    const cacheKey = `nexapatch.uiTranslations.v3:${normalizedLanguage}`;
+    const cacheKey = `nexapatch.uiTranslations.v4:${normalizedLanguage}`;
 
     if (baseLanguage === 'hi' || normalizedLanguage === 'hindi') {
       const bundledHindi = Object.fromEntries(
@@ -863,8 +859,12 @@ export default function App() {
           NEXAPATCH_LOCAL_HI_TRANSLATIONS[label] || label,
         ])
       );
-      setTranslations(bundledHindi);
-      setTranslationLoading(false);
+      void Promise.resolve().then(() => {
+        if (!cancelled) {
+          setTranslations(bundledHindi);
+          setTranslationLoading(false);
+        }
+      });
       document.documentElement.dir = 'ltr';
       document.documentElement.lang = 'hi';
       try {
@@ -872,12 +872,14 @@ export default function App() {
       } catch {
         // Built-in translations work even when local storage is unavailable.
       }
-      return undefined;
+      return () => {
+        cancelled = true;
+        controller.abort();
+      };
     }
 
-    setTranslationLoading(true);
-
     (async () => {
+      setTranslationLoading(true);
       try {
         try {
           const cachedRaw = window.localStorage.getItem(cacheKey);
@@ -900,7 +902,6 @@ export default function App() {
           credentials: 'include',
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
-            ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : {}),
           },
           body: JSON.stringify({ target_language: targetLanguage, labels }),
           signal: controller.signal,
@@ -936,7 +937,7 @@ export default function App() {
       cancelled = true;
       controller.abort();
     };
-  }, [languageMode, responseLanguage, autoUiLanguage, apiToken]);
+  }, [languageMode, responseLanguage, autoUiLanguage]);
   // NEXAPATCH_UI_LANGUAGE_INDEPENDENT_V1
   // Do not switch the whole interface based on task text. The UI language stays based on the browser locale
   // (or an explicit UI language choice); runAgent detects the task language separately for the AI response.
@@ -955,13 +956,17 @@ export default function App() {
     try {
       const response = await fetchJson(`${API_BASE}/auth/me`);
       const authenticated = Boolean(response.authenticated && response.user);
+      const guest = Boolean(response.guest && !authenticated);
       setGithubAuth({
         checked: true,
         authenticated,
         user: authenticated ? response.user : null,
+        guest,
       });
       if (authenticated) {
         setGithubMessage(`Connected to GitHub as @${response.user.login}.`);
+      } else if (guest) {
+        setGithubMessage("Guest session restored. Limited trial usage applies.");
       }
     } catch {
       setGithubAuth({ checked: true, authenticated: false, user: null });
@@ -972,6 +977,33 @@ export default function App() {
     window.location.assign(`${API_BASE}/auth/github/login`);
   };
 
+  const startGuestSession = async () => {
+    if (githubActionBusy) return;
+    setGithubActionBusy(true);
+    setGithubMessage("");
+    try {
+      const response = await fetchJson(`${API_BASE}/auth/guest`, {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      if (!response.guest) {
+        throw new Error("The guest session could not be started.");
+      }
+      setGithubAuth({
+        checked: true,
+        authenticated: false,
+        user: null,
+        guest: true,
+      });
+      setGithubMessage("Guest access is active. Limited trial usage applies.");
+      await loadHistory();
+    } catch (err) {
+      setGithubMessage(err.message || "Could not start guest access. Please try again.");
+    } finally {
+      setGithubActionBusy(false);
+    }
+  };
+
   const logoutGithub = async () => {
     if (githubActionBusy) return;
     setGithubActionBusy(true);
@@ -980,13 +1012,10 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify({}),
       });
-      setGithubAuth({ checked: true, authenticated: false, user: null });
-      setApiToken('');
-      setApiTokenInput('');
+      setGithubAuth({ checked: true, authenticated: false, user: null, guest: false });
       setHistory([]);
       setResult(null);
-      setGithubMessage('You have signed out of GitHub.');
-      setAuthMessage('');
+      setGithubMessage('Your session has ended.');
     } catch (err) {
       setGithubMessage(err.message || 'Could not sign out. Please try again.');
     } finally {
@@ -996,25 +1025,19 @@ export default function App() {
 
   const loadHistory = useCallback(async () => {
     try {
-      const response = await fetchJson(`${API_BASE}/api/runs?limit=6`, {
-        headers: apiToken ? { Authorization: `Bearer ${apiToken}` } : {},
-      });
+      const response = await fetchJson(`${API_BASE}/api/runs?limit=6`);
       setHistory(response.runs || []);
-      if (apiToken) setAuthMessage('Access token accepted.');
-    } catch (err) {
+    } catch {
       setHistory([]);
-      if (apiToken) {
-        setAuthMessage(err.message || 'Backend access was denied.');
-      }
     }
-  }, [apiToken]);
+  }, []);
 
   useEffect(() => {
-    loadHealth();
-    void (async () => {
+    void Promise.resolve().then(async () => {
+      await loadHealth();
       await loadGithubSession();
       await loadHistory();
-    })();
+    });
   }, [loadHealth, loadHistory, loadGithubSession]);
 
   useEffect(() => {
@@ -1029,10 +1052,6 @@ export default function App() {
   const runAgent = async (event) => {
     event.preventDefault();
     if (task.trim().length < 5 || loading) return;
-    if (health?.auth_required && !apiToken && !githubAuth.authenticated) {
-      setError('Sign in with GitHub or use the legacy backend access token before running analyses.');
-      return;
-    }
     setLoading(true);
     setError('');
     setResult(null);
@@ -1040,8 +1059,7 @@ export default function App() {
     try {
       const response = await fetchJson(`${API_BASE}/api/run-agent`, {
         method: 'POST',
-        headers: apiToken ? { Authorization: `Bearer ${apiToken}` } : {},
-        body: JSON.stringify({ request_text: task.trim(), repository_url: repositoryUrl.trim() || null, detected_language: nexapatchDetectLanguageFromText(task.trim()) || nexapatchBrowserLanguageName(), language_mode: languageMode, response_language: languageMode === 'manual' ? (responseLanguage.trim() || 'English') : null }),
+        body: JSON.stringify({ request_text: task.trim(), repository_url: repositoryUrl.trim() || null, detected_language: nexapatchDetectLanguageFromText(task.trim()), language_mode: languageMode, response_language: languageMode === 'manual' ? (responseLanguage.trim() || 'English') : null }),
       });
       setResult(response);
       await Promise.all([loadHealth(), loadHistory()]);
@@ -1062,6 +1080,171 @@ export default function App() {
   const resultTone = result?.status === 'planned' ? 'success' : result?.status === 'scan_only' ? 'warning' : 'danger';
   const resultLabel = result?.status === 'planned' ? 'Plan generated' : result?.status === 'scan_only' ? 'Scan only · API key needed' : 'AI planning issue';
 
+  if (!githubAuth.checked) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: 24,
+          background: "#f4f7fb",
+          color: "#182230",
+          fontFamily: "inherit",
+        }}
+      >
+        <div style={{ textAlign: "center", maxWidth: 360 }}>
+          <div style={{ marginBottom: 16, color: "#6259d9" }}>
+            <Workflow size={36} />
+          </div>
+          <h1 style={{ margin: "0 0 10px", fontSize: 25 }}>
+            NexaPatch
+          </h1>
+          <p style={{ color: "#64748b", lineHeight: 1.6 }}>
+            Checking your GitHub session before opening your workspace...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!githubAuth.authenticated && !githubAuth.guest) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          display: "grid",
+          placeItems: "center",
+          padding: 24,
+          boxSizing: "border-box",
+          background: "#f4f7fb",
+          color: "#182230",
+          fontFamily: "inherit",
+        }}
+      >
+        <section
+          aria-labelledby="nexapatch-signin-title"
+          style={{
+            width: "100%",
+            maxWidth: 440,
+            boxSizing: "border-box",
+            padding: 32,
+            background: "#ffffff",
+            border: "1px solid #dce3ed",
+            borderRadius: 18,
+            boxShadow: "0 18px 45px rgba(15, 23, 42, 0.08)",
+          }}
+        >
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              marginBottom: 28,
+              color: "#6259d9",
+            }}
+          >
+            <Workflow size={28} />
+            <strong style={{ fontSize: 23, color: "#182230" }}>
+              NexaPatch
+            </strong>
+          </div>
+
+          <h1
+            id="nexapatch-signin-title"
+            style={{ margin: "0 0 12px", fontSize: 28, lineHeight: 1.2 }}
+          >
+            Sign in to continue
+          </h1>
+
+          <p style={{ margin: "0 0 24px", color: "#64748b", lineHeight: 1.7 }}>
+            Connect your GitHub account to access repository analysis,
+            your workspace, and your run history.
+          </p>
+
+          {githubMessage && (
+            <p
+              role="status"
+              style={{
+                margin: "0 0 16px",
+                padding: 12,
+                background: "#f8fafc",
+                borderRadius: 8,
+                color: "#475569",
+                fontSize: 13,
+                lineHeight: 1.5,
+              }}
+            >
+              {githubMessage}
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={startGithubLogin}
+            style={{
+              width: "100%",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 10,
+              padding: "13px 16px",
+              border: 0,
+              borderRadius: 9,
+              background: "#182230",
+              color: "#ffffff",
+              fontSize: 15,
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            <Code2 size={19} />
+            Sign in with GitHub
+          </button>
+
+          {health?.guest_access_enabled && (
+            <button
+              type="button"
+              onClick={startGuestSession}
+              disabled={githubActionBusy}
+              style={{
+                width: "100%",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                marginTop: 10,
+                padding: "13px 16px",
+                border: "1px solid #dce3ed",
+                borderRadius: 9,
+                background: "#ffffff",
+                color: "#182230",
+                fontSize: 15,
+                fontWeight: 600,
+                cursor: githubActionBusy ? "wait" : "pointer",
+              }}
+            >
+              {githubActionBusy ? "Starting guest session..." : "Continue as Guest"}
+            </button>
+          )}
+
+          <p
+            style={{
+              margin: "18px 0 0",
+              color: "#94a3b8",
+              fontSize: 12,
+              textAlign: "center",
+              lineHeight: 1.6,
+            }}
+          >
+            Sign in with GitHub for account-linked access, or continue as a guest with limited usage.
+          </p>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <NexaPatchLocalizedTree translations={translations}>
 <div className="app-shell">
@@ -1071,8 +1254,8 @@ export default function App() {
           <span className="brand-copy"><strong>Nexa<span>Patch</span></strong><small>ENGINEERING WORKSPACE</small></span>
         </a>
         <div className="workspace-switcher">
-          <div className="workspace-avatar">CV</div>
-          <div className="workspace-label"><strong>Local workspace</strong><span>Personal environment</span></div>
+          <div className="workspace-avatar">NP</div>
+          <div className="workspace-label"><strong>Repository workspace</strong><span>Read-only analysis</span></div>
           <span className={`online-indicator ${apiOnline ? 'is-online' : ''}`} title={apiOnline ? 'API connected' : 'API offline'} />
         </div>
         <p className="nav-label">WORKSPACE</p>
@@ -1088,157 +1271,95 @@ export default function App() {
           <p>Phase 1 can inspect and plan. It cannot edit or execute your project code.</p>
           <span className="safety-tag"><span /> Workspace protected</span>
         </div>
-        <div className="sidebar-footer"><span className="avatar">BU</span><div><strong>Developer mode</strong><span>Local build · v0.2.0</span></div><span className="footer-dots">•••</span></div>
+        <div className="sidebar-footer"><span className="avatar">NP</span><div><strong>{githubAuth.authenticated ? 'GitHub account' : 'Guest access'}</strong><span>{githubAuth.authenticated ? 'Authenticated session' : 'Limited trial session'}</span></div><span className="footer-dots">•••</span></div>
       </aside>
 
       <main className="main-content" id="top">
+        <NexaPatchLanguageSwitcher
+          languageMode={languageMode}
+          setLanguageMode={setLanguageMode}
+          responseLanguage={responseLanguage}
+          setResponseLanguage={setResponseLanguage}
+          customLanguage={customLanguage}
+          setCustomLanguage={setCustomLanguage}
+          translations={translations}
+          translationLoading={translationLoading}
+        />
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><span className="crumb-separator">/</span><strong>Agent console</strong></div>
-          <div className="topbar-actions"><span className="environment-chip"><span /> LOCAL ENVIRONMENT</span><button className="icon-button" onClick={() => { loadHealth(); loadHistory(); }} aria-label="Refresh status" title="Refresh status"><RefreshCw size={16} /></button></div>
+          <div className="topbar-actions"><span className="environment-chip"><span /> {githubAuth.authenticated ? 'GITHUB CONNECTED' : 'GUEST SESSION'}</span><button className="icon-button" onClick={() => { loadHealth(); loadHistory(); }} aria-label="Refresh status" title="Refresh status"><RefreshCw size={16} /></button></div>
         </header>
 
         <div className="page-container">
           <section
-            aria-label="GitHub account"
+            data-nexapatch-guest-panel="active-session"
+            aria-label={githubAuth.authenticated ? "GitHub account" : "Guest session"}
             style={{
-              marginBottom: 18,
-              padding: 14,
-              border: '1px solid #d6deea',
-              borderRadius: 12,
-              background: '#ffffff',
-              color: '#182230',
+              marginBottom: 16,
+              padding: '8px 0 16px',
+              border: 'none',
+              borderRadius: 0,
+              background: 'transparent',
+              color: '#f8fafc',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <Code2 size={20} />
                 <div>
-                  <strong>{githubAuth.authenticated ? `Signed in as @${githubAuth.user?.login || 'GitHub user'}` : 'GitHub account'}</strong>
+                  <strong>{githubAuth.authenticated ? `Signed in as @${githubAuth.user?.login || 'GitHub user'}` : 'Guest session'}</strong>
                   <div style={{ color: '#526174', fontSize: 12, marginTop: 3 }}>
-                    {githubAuth.authenticated ? 'GitHub session active' : githubAuth.checked ? 'Not signed in to GitHub' : 'Checking GitHub session...'}
+                    {githubAuth.authenticated ? 'GitHub session active' : 'Limited guest session active'}
                   </div>
                 </div>
               </div>
-              {githubAuth.authenticated ? (
-                <button
-                  type="button"
-                  onClick={logoutGithub}
-                  disabled={githubActionBusy}
-                  style={{ padding: '10px 14px', border: '1px solid #c7d0dc', borderRadius: 8, background: '#ffffff', color: '#182230', cursor: githubActionBusy ? 'wait' : 'pointer' }}
-                >
-                  {githubActionBusy ? 'Signing out...' : 'Sign out'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={startGithubLogin}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', border: 0, borderRadius: 8, background: '#182230', color: '#ffffff', cursor: 'pointer' }}
-                >
-                  <Code2 size={16} /> Login with GitHub
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={logoutGithub}
+                disabled={githubActionBusy}
+                style={{
+                  padding: '10px 14px',
+                  border: '1px solid #c7d0dc',
+                  borderRadius: 8,
+                  background: '#ffffff',
+                  color: '#182230',
+                  cursor: githubActionBusy ? 'wait' : 'pointer',
+                }}
+              >
+                {githubActionBusy ? 'Ending session...' : (githubAuth.guest ? 'End guest session' : 'Sign out')}
+              </button>
             </div>
-            {githubMessage && <p role="status" style={{ margin: '10px 0 0', fontSize: 13 }}>{githubMessage}</p>}
-            {!githubAuth.authenticated && (
-              <p style={{ margin: '8px 0 0', color: '#526174', fontSize: 12 }}>
-                GitHub sign-in creates an authenticated session. Guest repository analysis is not enabled yet.
+            {githubMessage && (
+              <p role="status" style={{ margin: '10px 0 0', fontSize: 13 }}>
+                {githubMessage}
               </p>
             )}
           </section>
-          {health?.auth_required && githubAuth.checked && !githubAuth.authenticated && (
-            <section
-              aria-label="Backend access"
-              style={{
-                marginBottom: 18,
-                padding: 14,
-                border: '1px solid #d6deea',
-                borderRadius: 12,
-                background: '#ffffff',
-                color: '#182230',
-              }}
-            >
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const candidate = apiTokenInput.trim();
-                  if (!candidate) {
-                    setAuthMessage('Paste the backend access token first.');
-                    return;
-                  }
-                  setApiToken(candidate);
-                  setApiTokenInput('');
-                  setAuthMessage('Checking access...');
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <label htmlFor="nexapatch-api-token"
-                  style={{ fontSize: 13, fontWeight: 600 }}>
-                  Backend access token
-                </label>
-                <input
-                  id="nexapatch-api-token"
-                  type="password"
-                  value={apiTokenInput}
-                  onChange={(event) => setApiTokenInput(event.target.value)}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="Paste deployment token"
-                  style={{
-                    flex: '1 1 220px',
-                    minWidth: 0,
-                    maxWidth: '100%',
-                    padding: '10px 12px',
-                    border: '1px solid #c7d0dc',
-                    borderRadius: 8,
-                    color: '#182230',
-                    background: '#ffffff',
-                  }}
-                />
-                <button type="submit" disabled={!apiTokenInput.trim()}
-                  style={{
-                    padding: '10px 14px',
-                    border: 0,
-                    borderRadius: 8,
-                    background: '#182230',
-                    color: '#ffffff',
-                    cursor: 'pointer',
-                  }}>
-                  Connect
-                </button>
-                {apiToken && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setApiToken('');
-                      setApiTokenInput('');
-                      setHistory([]);
-                      setAuthMessage('Access token cleared from this tab.');
-                    }}
-                    style={{
-                      padding: '10px 14px',
-                      border: '1px solid #c7d0dc',
-                      borderRadius: 8,
-                      background: '#ffffff',
-                      color: '#182230',
-                      cursor: 'pointer',
-                    }}>
-                    Disconnect
-                  </button>
-                )}
-              </form>
-              <p role="status" style={{ margin: '10px 0 0', fontSize: 13 }}>
-                {authMessage || 'Enter your backend access token to use protected API features.'}
-              </p>
-              <p style={{ margin: '6px 0 0', color: '#526174', fontSize: 12 }}>
-                The token stays in page memory and is not saved to browser storage. Reloading the page clears it.
-              </p>
-            </section>
-          )}
+          <section
+            aria-label="Account access"
+            style={{
+              marginBottom: 16,
+              padding: '4px 0 16px',
+              border: 'none',
+              borderRadius: 0,
+              background: 'transparent',
+              color: '#f8fafc',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <div>
+                <strong>{githubAuth.authenticated ? 'GitHub Free account' : 'Guest access'}</strong>
+                <p style={{ margin: '5px 0 0', color: '#526174', fontSize: 13 }}>
+                  {githubAuth.authenticated
+                    ? 'Your GitHub session is active. Account history and usage limits are managed by the backend.'
+                    : 'Guest access has limited trial usage. Sign in with GitHub for account-linked history.'}
+                </p>
+              </div>
+              <span style={{ padding: '6px 10px', borderRadius: 999, background: '#eef2ff', color: '#3730a3', fontSize: 11, fontWeight: 700 }}>
+                {githubAuth.authenticated ? 'FREE ACCOUNT' : 'LIMITED TRIAL'}
+              </span>
+            </div>
+          </section>
           <NexaPatchWelcomeAndExit translations={translations} />
             <section className="welcome-row">
             <div><div className="eyebrow"><Sparkles size={14} /> AI SOFTWARE ENGINEERING</div><h1>Good work starts with <span>understanding.</span></h1><p className="page-subtitle">Inspect a real codebase, map its architecture, and turn your goal into an evidence-based implementation plan.</p></div>
@@ -1275,17 +1396,17 @@ export default function App() {
                     boxSizing: 'border-box',
                     marginBottom: 14,
                     padding: '12px 14px',
-                    border: '1px solid #c7d0dc',
+                    border: '1px solid #475569',
                     borderRadius: 8,
-                    color: '#182230',
-                    background: '#ffffff',
+                    color: '#f8fafc',
+                    background: 'transparent',
                   }}
                 />
                 <p style={{ margin: '-4px 0 14px', color: '#64748b', fontSize: 12 }}>
                   Only public GitHub repositories are supported. Private repository access is not enabled yet.
                 </p>
                 <label className="field-label" htmlFor="task-input">What should NexaPatch investigate?</label>
-                <textarea id="task-input" value={task} onChange={(event) => setTask(event.target.value)} maxLength={6000} placeholder="Example: Trace the login flow and identify the most important security gaps..." rows={7} disabled={loading}
+                <textarea id="task-input" value={task} onChange={(event) => setTask(event.target.value)} maxLength={6000} placeholder={translations['Describe what you want the AI to investigate, or explain a problem in your repository…'] || 'Describe what you want the AI to investigate, or explain a problem in your repository…'} rows={7} disabled={loading}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
@@ -1295,8 +1416,8 @@ export default function App() {
                     }
                   }}
                 />
-                <div className="prompt-meta"><span>Be specific for more relevant file discovery.</span><span>{task.length.toLocaleString()} / 6,000</span></div>
-                <div className="task-context"><div className="context-icon"><FolderGit2 size={16} /></div><div className="context-copy"><strong>{repositoryUrl.trim() || health?.workspace_name || 'Configured repository'}</strong><span>{repositoryUrl.trim() ? 'Public GitHub repository; backend validation required' : health?.workspace_configured ? 'Repository path validated by backend' : 'Waiting for backend configuration'}</span></div><span className="context-badge"><Check size={12} /> {repositoryUrl.trim() ? 'GitHub' : 'Local'}</span></div>
+                <div className="prompt-meta"><span>{translations['Ask about bugs, errors, code flow, architecture, or security concerns.'] || 'Ask about bugs, errors, code flow, architecture, or security concerns.'}</span><span>{task.length.toLocaleString()} / 6,000</span></div>
+                <div className="task-context"><div className="context-icon"><FolderGit2 size={16} /></div><div className="context-copy"><strong>{repositoryUrl.trim() || health?.workspace_name || 'Configured repository'}</strong><span>{repositoryUrl.trim() ? 'Public GitHub repository; backend validation required' : health?.workspace_configured ? 'Repository path validated by backend' : 'Waiting for backend configuration'}</span></div><span className="context-badge"><Check size={12} /> {repositoryUrl.trim() ? 'GitHub' : 'Workspace'}</span></div>
                 <button className="primary-button" type="submit" disabled={loading || !apiOnline || task.trim().length < 5}>{loading ? <><LoaderCircle className="spin" size={17} /> Inspecting repository...</> : <><Play size={16} fill="currentColor" /> Run repository analysis <ArrowRight size={16} /></>}</button>
                 <p className="privacy-note"><ShieldCheck size={13} /> Selected source text is sent to the configured AI provider; review sensitive repositories first.</p>
               </form>
