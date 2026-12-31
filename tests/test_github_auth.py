@@ -57,6 +57,7 @@ class FakeAsyncClient:
 
 def configure_oauth(monkeypatch):
     monkeypatch.setenv("NEXAPATCH_ENV", "development")
+    monkeypatch.setenv("NEXAPATCH_GUEST_ACCESS_ENABLED", "true")
     monkeypatch.setenv("GITHUB_APP_CLIENT_ID", "test-client-id")
     monkeypatch.setenv("GITHUB_APP_CLIENT_SECRET", "test-client-secret-not-real")
     monkeypatch.setenv("GITHUB_REDIRECT_URI", "https://api.example.test/auth/github/callback")
