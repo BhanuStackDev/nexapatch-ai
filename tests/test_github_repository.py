@@ -140,6 +140,7 @@ def test_run_agent_can_scan_public_repository_with_mocked_download(
     monkeypatch.setattr(agent_module, "materialize_public_github_repository", fake_materialize)
     monkeypatch.setattr(agent_module, "NEXAPATCH_API_TOKEN", "")
     monkeypatch.setattr(agent_module, "NEXAPATCH_ENV", "development")
+    monkeypatch.setenv("NEXAPATCH_GUEST_ACCESS_ENABLED", "false")
 
     with TestClient(agent_module.app) as client:
         response = client.post(

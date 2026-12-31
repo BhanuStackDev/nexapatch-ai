@@ -71,6 +71,21 @@ def _set_github_session(client: TestClient, user_id: int = 73142) -> None:
     client.cookies.set(github_auth.SESSION_COOKIE, parsed[github_auth.SESSION_COOKIE].value)
 
 
+def test_api_does_not_create_guest_session_implicitly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _configure(monkeypatch, tmp_path)
+    with TestClient(agent_module.app) as client:
+        response = _analyse(client)
+        assert response.status_code == 401, response.text
+        assert client.cookies.get(github_auth.GUEST_COOKIE) is None
+
+        boot = client.get("/auth/me")
+        assert boot.status_code == 200
+        assert boot.json()["guest"] is False
+        assert client.cookies.get(github_auth.GUEST_COOKIE) is None
+
+
 def test_guest_quota_is_enforced_across_refresh_safe_cookie_requests(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -79,7 +94,18 @@ def test_guest_quota_is_enforced_across_refresh_safe_cookie_requests(
         boot = client.get("/auth/me")
         assert boot.status_code == 200
         assert boot.json()["authenticated"] is False
+        assert boot.json()["guest"] is False
+        assert client.cookies.get(github_auth.GUEST_COOKIE) is None
+
+        started = client.post(
+            "/auth/guest",
+            headers={"Origin": FRONTEND_ORIGIN},
+            json={},
+        )
+        assert started.status_code == 200, started.text
+        assert started.json()["guest"] is True
         assert client.cookies.get(github_auth.GUEST_COOKIE)
+        assert client.get("/auth/me").json()["guest"] is True
 
         assert _analyse(client).status_code == 200
         assert _analyse(client, "Inspect the second repository safely.").status_code == 200
@@ -94,7 +120,12 @@ def test_each_signed_guest_cookie_has_separate_history_and_quota(
 ) -> None:
     _configure(monkeypatch, tmp_path)
     with TestClient(agent_module.app) as first_guest:
-        first_guest.get("/auth/me")
+        started = first_guest.post(
+            "/auth/guest",
+            headers={"Origin": FRONTEND_ORIGIN},
+            json={},
+        )
+        assert started.status_code == 200, started.text
         assert _analyse(first_guest).status_code == 200
         assert _analyse(first_guest, "Second first-guest analysis.").status_code == 200
         assert _analyse(first_guest, "Third first-guest analysis.").status_code == 429
@@ -111,7 +142,12 @@ def test_each_signed_guest_cookie_has_separate_history_and_quota(
         assert github_auth._read_guest_identity(request_stub) is None
 
     with TestClient(agent_module.app) as second_guest:
-        second_guest.get("/auth/me")
+        started = second_guest.post(
+            "/auth/guest",
+            headers={"Origin": FRONTEND_ORIGIN},
+            json={},
+        )
+        assert started.status_code == 200, started.text
         assert _analyse(second_guest).status_code == 200
         assert len(second_guest.get("/api/runs").json()["runs"]) == 1
 
@@ -136,7 +172,15 @@ def test_guest_cookie_authenticated_post_rejects_bad_origin_in_production(
     _configure(monkeypatch, tmp_path)
     monkeypatch.setattr(agent_module, "NEXAPATCH_ENV", "production")
     monkeypatch.setenv("NEXAPATCH_ENV", "production")
-    with TestClient(agent_module.app) as client:
+    with TestClient(agent_module.app, base_url="https://testserver") as client:
+        started = client.post(
+            "/auth/guest",
+            headers={"Origin": FRONTEND_ORIGIN},
+            json={},
+        )
+        assert started.status_code == 200, started.text
+        assert client.cookies.get(github_auth.GUEST_COOKIE)
+
         response = client.post(
             "/api/run-agent",
             headers={"Origin": "https://attacker.example"},

@@ -28,9 +28,12 @@ class FakeGraph:
 
 
 @pytest.fixture
-def client() -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("NEXAPATCH_GUEST_ACCESS_ENABLED", "false")
+
     with TestClient(agent_module.app) as test_client:
         yield test_client
+
 
 
 def successful_result(root: Path) -> dict[str, Any]:

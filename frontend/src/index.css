@@ -834,3 +834,99 @@
     white-space: normal;
   }
 }
+
+/* NexaPatch guest information: minimal, unboxed layout */
+#root [data-nexapatch-guest-panel="active-session"],
+#root [aria-label="Account access"] {
+  color: #f8fafc !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+#root [data-nexapatch-guest-panel="active-session"] {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.22) !important;
+}
+
+#root [data-nexapatch-guest-panel="active-session"] strong,
+#root [data-nexapatch-guest-panel="active-session"] p,
+#root [data-nexapatch-guest-panel="active-session"] div,
+#root [aria-label="Account access"] strong,
+#root [aria-label="Account access"] p,
+#root [aria-label="Account access"] div {
+  color: #f8fafc !important;
+  background: transparent !important;
+}
+
+#root [data-nexapatch-guest-panel="active-session"] button {
+  color: #f8fafc !important;
+  background: transparent !important;
+  border: 1px solid rgba(203, 213, 225, 0.38) !important;
+  border-radius: 8px;
+}
+
+#root [aria-label="Account access"] span {
+  color: #c4b5fd !important;
+  background: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  letter-spacing: 0.06em;
+}
+/* NexaPatch repository URL input dark theme */
+#root #repository-url-input {
+  background: transparent !important;
+  background-color: transparent !important;
+  color: #f8fafc !important;
+  border-color: #475569 !important;
+  color-scheme: dark;
+}
+
+#root #repository-url-input::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1;
+}
+
+#root #repository-url-input:focus {
+  border-color: #a78bfa !important;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.18) !important;
+}
+
+/* NexaPatch browser auto-language: hide manual selector */
+.nexapatch-language-switcher-hidden {
+  display: none !important;
+}
+
+/* NEXAPATCH_SEMANTIC_STATUS_COLORS_V1 */
+/* Error/danger red; warning/medium yellow; info blue; processing purple;
+   success green; high priority orange. Keep status text/icons too. */
+.status-pill--info{color:#8bb9ff;border-color:#365681;background:#172537}
+.status-pill--processing{color:#c4b0ff;border-color:#51417e;background:#211b35}
+.status-pill--high{color:#ffb36b;border-color:#744723;background:#2b1e14}
+.status-pill--medium{color:#f3c778;border-color:#6d542a;background:#2b2214a6}
+
+.notice-info{color:#b5d1ff;border-color:#345478;background:#162437}
+.notice-info p{color:#91abd1}
+.notice-processing{color:#c9baff;border-color:#51417e;background:#211b35}
+.notice-processing p{color:#ac9bdc}
+
+.result-banner.info{border-color:#365681;background:#162437}
+.result-banner.info .result-banner-icon{background:#203c5c;color:#8bb9ff}
+.result-banner.info strong{color:#d5e6ff}
+.result-banner.info p{color:#9bb9df}
+
+.result-banner.processing{border-color:#51417e;background:#211b35}
+.result-banner.processing .result-banner-icon{background:#352a54;color:#c4b0ff}
+.result-banner.processing strong{color:#e0d7ff}
+.result-banner.processing p{color:#b6a8df}
+
+.result-banner.high{border-color:#744723;background:#2b1e14}
+.result-banner.high .result-banner-icon{background:#4a2f1b;color:#ffb36b}
+.result-banner.high strong{color:#ffe0c2}
+.result-banner.high p{color:#e4b98f}
+
+.result-banner.medium{border-color:#6d542a;background:#2b2214}
+.result-banner.medium .result-banner-icon{background:#43351d;color:#f3c778}
+.result-banner.medium strong{color:#f8e7bd}
+.result-banner.medium p{color:#cbb67f}
